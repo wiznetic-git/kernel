@@ -4,7 +4,6 @@ namespace Wiznetic\Kernel;
 
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\ResponseInterface;
-use Nyholm\Psr7\Response;
 
 class Kernel
 {
@@ -41,7 +40,7 @@ class Kernel
             self::run('after', $event, $ctx);
         }
 
-        return $ctx->response ?? new Response(404, [], 'Not Found');
+        return $ctx->response ?? throw new \RuntimeException('No response was set during the lifecycle.');
     }
 
     protected static function run(string $phase, string $event, object $ctx): void
