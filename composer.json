@@ -1,0 +1,15 @@
+{
+  "name": "wiznetic/kernel",
+  "description": "Programmable lifecycle microkernel by Wiznetic",
+  "type": "library",
+  "license": "MIT",
+  "autoload": {
+    "psr-4": {
+      "Wiznetic\\Kernel\\": "src/"
+    }
+  },
+  "require": {
+    "psr/http-message": "^1.0"
+  },
+  "minimum-stability": "stable"
+}
