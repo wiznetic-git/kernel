@@ -8,8 +8,5 @@
       "Wiznetic\\Kernel\\": "src/"
     }
   },
-  "require": {
-    "psr/http-message": "^1.0"
-  },
   "minimum-stability": "stable"
 }

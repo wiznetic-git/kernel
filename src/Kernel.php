@@ -2,9 +2,6 @@
 
 namespace Wiznetic\Kernel;
 
-use Psr\Http\Message\ServerRequestInterface;
-use Psr\Http\Message\ResponseInterface;
-
 class Kernel
 {
     protected static array $hooks = [];
@@ -24,12 +21,12 @@ class Kernel
         self::$hooks['after'][$event][] = $cb;
     }
 
-    public static function handle(ServerRequestInterface $request): ResponseInterface
+    public static function handle(mixed $request = null): void
     {
         $ctx = (object)[
-            'request' => $request,
+            'request'  => $request,
             'response' => null,
-            'data' => []
+            'data'     => []
         ];
 
         $events = ['request', 'process', 'response'];
@@ -39,8 +36,6 @@ class Kernel
             self::run('on', $event, $ctx);
             self::run('after', $event, $ctx);
         }
-
-        return $ctx->response ?? throw new \RuntimeException('No response was set during the lifecycle.');
     }
 
     protected static function run(string $phase, string $event, object $ctx): void
