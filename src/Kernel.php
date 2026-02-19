@@ -21,16 +21,6 @@ class Kernel
         self::$hooks['after'][$event][] = $cb;
     }
 
-    public static function router(string $bootstrap): void
-    {
-        $bootstrap::register();
-    }
-
-    public static function with(string $bootstrap): void
-    {
-        $bootstrap::register();
-    }
-
     public static function handle(mixed $request = null): void
     {
         $ctx = (object)[
