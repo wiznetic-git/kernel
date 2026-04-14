@@ -4,7 +4,8 @@ namespace Wiznetic\Kernel;
 
 class Kernel
 {
-    protected static array $hooks = [];
+    protected static array $hooks     = [];
+    protected static array $listeners = [];
 
     public static function before(string $event, callable $cb): void
     {
@@ -37,6 +38,32 @@ class Kernel
             self::run('after', $event, $ctx);
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Custom events
+    // -------------------------------------------------------------------------
+
+    public static function listen(string $eventClass, string $handler): void
+    {
+        self::$listeners[$eventClass][] = $handler;
+    }
+
+    public static function dispatch(object $event): object
+    {
+        $class = get_class($event);
+
+        foreach (self::$listeners[$class] ?? [] as $handler) {
+            (new $handler())->handle($event);
+
+            if ($event instanceof Event && $event->isPropagationStopped()) {
+                break;
+            }
+        }
+
+        return $event;
+    }
+
+    // -------------------------------------------------------------------------
 
     protected static function run(string $phase, string $event, object $ctx): void
     {
