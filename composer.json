@@ -2,6 +2,7 @@
   "name": "wiznetic/kernel",
   "description": "Programmable lifecycle microkernel by Wiznetic",
   "type": "library",
+  "version": "2.0.0",
   "license": "MIT",
   "autoload": {
     "psr-4": {

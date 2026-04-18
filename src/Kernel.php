@@ -4,56 +4,55 @@ namespace Wiznetic\Kernel;
 
 class Kernel
 {
-    protected static array $hooks     = [];
-    protected static array $listeners = [];
+    protected static array   $hooks     = [];
+    protected static array   $listeners = [];
+    protected static ?object $ctx       = null;
 
-    public static function before(string $event, callable $cb): void
+    // -------------------------------------------------------------------------
+    // Standalone lifecycle hooks
+    // -------------------------------------------------------------------------
+
+    public static function before(string $step, callable $cb): void
     {
-        self::$hooks['before'][$event][] = $cb;
+        self::$hooks['before'][$step][] = $cb;
     }
 
-    public static function on(string $event, callable $cb): void
+    public static function on(string $step, callable $cb): void
     {
-        self::$hooks['on'][$event][] = $cb;
+        self::$hooks['on'][$step][] = $cb;
     }
 
-    public static function after(string $event, callable $cb): void
+    public static function after(string $step, callable $cb): void
     {
-        self::$hooks['after'][$event][] = $cb;
-    }
-
-    public static function handle(mixed $request = null): void
-    {
-        $ctx = (object)[
-            'request'  => $request,
-            'response' => null,
-            'data'     => []
-        ];
-
-        $events = ['request', 'process', 'response'];
-
-        foreach ($events as $event) {
-            self::run('before', $event, $ctx);
-            self::run('on', $event, $ctx);
-            self::run('after', $event, $ctx);
-        }
+        self::$hooks['after'][$step][] = $cb;
     }
 
     // -------------------------------------------------------------------------
-    // Custom events
+    // Event listener — returns Listing for influence chaining
     // -------------------------------------------------------------------------
 
-    public static function listen(string $eventClass, string $handler): void
+    public static function listen(string $eventClass, string $handler): Listing
     {
         self::$listeners[$eventClass][] = $handler;
+        return new Listing($eventClass, $handler);
     }
+
+    // -------------------------------------------------------------------------
+    // Dispatch custom event
+    // -------------------------------------------------------------------------
 
     public static function dispatch(object $event): object
     {
         $class = get_class($event);
 
+        if (self::$ctx !== null) {
+            self::$ctx->events[$class] = $event;
+        }
+
         foreach (self::$listeners[$class] ?? [] as $handler) {
+            $start = microtime(true);
             (new $handler())->handle($event);
+            Trace::record('dispatch', $class, $handler, microtime(true) - $start);
 
             if ($event instanceof Event && $event->isPropagationStopped()) {
                 break;
@@ -64,11 +63,47 @@ class Kernel
     }
 
     // -------------------------------------------------------------------------
+    // Trace
+    // -------------------------------------------------------------------------
 
-    protected static function run(string $phase, string $event, object $ctx): void
+    public static function trace(bool $enabled = true): void
     {
-        foreach (self::$hooks[$phase][$event] ?? [] as $cb) {
-            $cb($ctx);
+        $enabled ? Trace::enable() : Trace::disable();
+    }
+
+    public static function getTrace(): array
+    {
+        return Trace::get();
+    }
+
+    // -------------------------------------------------------------------------
+    // Main lifecycle
+    // -------------------------------------------------------------------------
+
+    public static function handle(mixed $request = null): void
+    {
+        self::$ctx = (object) [
+            'request'  => $request,
+            'response' => null,
+            'data'     => [],
+            'events'   => [],
+        ];
+
+        foreach (['request', 'process', 'response'] as $step) {
+            self::run('before', $step);
+            self::run('on',     $step);
+            self::run('after',  $step);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+
+    protected static function run(string $phase, string $step): void
+    {
+        foreach (self::$hooks[$phase][$step] ?? [] as $cb) {
+            $start = microtime(true);
+            $cb(self::$ctx);
+            Trace::record($phase, $step, 'closure', microtime(true) - $start);
         }
     }
 }

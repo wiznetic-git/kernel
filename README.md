@@ -1,213 +1,234 @@
-# Wiznetic Kernel --- Проектно обобщение
+# wiznetic/kernel
 
-## 🎯 Цел на проекта
+Programmable lifecycle microkernel. Без MVC, без routing, без controller — само execution engine с пълен контрол.
 
-Създаваме собствен PHP microkernel, който:
+---
 
--   не налага MVC / routing / controller
--   има programmable lifecycle
--   позволява модули
--   дава пълна свобода на програмиста
--   е Composer пакет
+## Инсталация
 
-------------------------------------------------------------------------
-
-## 📦 Име и идентичност
-
-**Vendor:** Wiznetic\
-**Пакет:** `wiznetic/kernel`\
-**Namespace:** `Wiznetic\Kernel`\
-**Основен клас:** `Wiznetic\Kernel\Kernel`
-
-------------------------------------------------------------------------
-
-## 🧠 Архитектурна идея
-
-Kernel = lifecycle engine\
-Modules = логика\
-App = конфигурация
-
-Kernel не знае:
-
--   controller
--   router
--   view
--   http архитектура
-
-Kernel знае само **събития (stages)**.
-
-------------------------------------------------------------------------
-
-## ⚙️ Kernel API (фиксиран)
-
-``` php
-Kernel::before(string $event, callable $cb);
-Kernel::on(string $event, callable $cb);
-Kernel::after(string $event, callable $cb);
-
-Kernel::handle(ServerRequestInterface $request): ResponseInterface;
+```bash
+composer require wiznetic/kernel
 ```
 
-------------------------------------------------------------------------
+---
 
-## 🔄 Lifecycle събития (фиксирани)
+## Идентичност
 
-    request
-    process
-    response
-    terminate
-    error
+| | |
+|---|---|
+| Пакет | `wiznetic/kernel` |
+| Namespace | `Wiznetic\Kernel` |
+| Версия | `2.0.0` |
+| Лиценз | MIT |
 
-------------------------------------------------------------------------
+---
 
-## ▶️ Изпълнение вътре в handle()
+## Файлова структура
 
-Ред:
-
-    before request
-    on request
-    after request
-
-    before process
-    on process
-    after process
-
-    before response
-    on response
-    after response
-
-После:
-
-    terminate
-
-------------------------------------------------------------------------
-
-## 🧩 Контекст (ctx)
-
-Всеки callback получава:
-
-    $ctx->request
-    $ctx->response
-    $ctx->data (по избор)
-
-Callback може да:
-
--   чете request
--   задава response
--   добавя данни
-
-------------------------------------------------------------------------
-
-## ▶️ Пример използване
-
-``` php
-use Wiznetic\Kernel\Kernel;
-
-Kernel::before('process', function($ctx) {
-    // auth
-});
-
-Kernel::on('process', function($ctx) {
-    $ctx->response = new Response(200, [], "Hello");
-});
-
-Kernel::after('response', function($ctx) {
-    // log
-});
-
-$response = Kernel::handle($request);
+```
+src/
+  Kernel.php   — lifecycle engine + dispatch
+  Listing.php  — influence chaining върху listener
+  Event.php    — базов клас за custom events
+  Trace.php    — execution recorder
 ```
 
-------------------------------------------------------------------------
+---
 
-## 🧱 Kernel е Composer пакет
+## Lifecycle
 
-Repo структура:
+`Kernel::handle()` изпълнява фиксирана последователност от стъпки:
 
-    wiznetic-kernel/
-      src/
-        Kernel.php
-      composer.json
+```
+before:request  →  on:request  →  after:request
+before:process  →  on:process  →  after:process
+before:response →  on:response →  after:response
+```
 
-composer.json:
+Всеки callback получава `$ctx`:
 
-``` json
-{
-  "name": "wiznetic/kernel",
-  "autoload": {
-    "psr-4": {
-      "Wiznetic\\Kernel\\": "src/"
+```php
+$ctx->request   // входящият request
+$ctx->response  // изходящият response
+$ctx->data      // споделени данни между hooks
+$ctx->events    // dispatched events, indexed by class
+```
+
+---
+
+## API
+
+### Standalone lifecycle hooks
+
+```php
+Kernel::before('process', function($ctx) { /* auth */ });
+Kernel::on('process',     function($ctx) { $ctx->response = '...'; });
+Kernel::after('response', function($ctx) { /* log */ });
+
+Kernel::handle($request);
+```
+
+---
+
+### Custom events — dispatch
+
+```php
+use Wiznetic\Kernel\Event;
+
+class UserCreated extends Event {
+    public function __construct(public readonly array $user) {}
+}
+
+// Регистрирай listener
+Kernel::listen(UserCreated::class, UserCreatedHandler::class);
+
+// Dispatch
+Kernel::dispatch(new UserCreated(['id' => 1, 'name' => 'John']));
+```
+
+Handler класът имплементира `handle()`:
+
+```php
+class UserCreatedHandler {
+    public function handle(UserCreated $event): void {
+        // $event->user
     }
-  }
 }
 ```
 
-------------------------------------------------------------------------
+Спиране на propagation:
 
-## 🌍 Разпространение
-
-1️⃣ GitHub repo: `wiznetic/kernel`\
-2️⃣ Публикуване в Packagist\
-3️⃣ Инсталиране:
-
-    composer require wiznetic/kernel
-
-------------------------------------------------------------------------
-
-## 🧩 Модулна философия
-
-Kernel няма функционалност.
-
-Функционалност идва от модули:
-
--   wiznetic/controller
--   wiznetic/routing
--   wiznetic/security
--   wiznetic/view
-
-Всеки модул регистрира hooks:
-
-``` php
-Kernel::on('process', ...);
+```php
+class UserCreatedHandler {
+    public function handle(UserCreated $event): void {
+        $event->stopPropagation(); // следващите handlers не се изпълняват
+    }
+}
 ```
 
-------------------------------------------------------------------------
+---
 
-## 🧠 Архитектурен модел
+### Listing — influence методи
 
-Programmable Microkernel:
+`Kernel::listen()` връща `Listing` обект. Чрез него позиционираш listener-а в lifecycle-а — кога точно да се изпълни и какво да получи.
 
-    App
-     ├─ Modules
-     │   ├─ Controller
-     │   ├─ Routing
-     │   └─ ...
-     └─ Kernel lifecycle
+```php
+Kernel::listen(UserCreated::class, UserCreatedHandler::class)
+    ->before('request', 'ctx')    // изпълни преди request, подай $ctx
+    ->after('request',  'event')  // изпълни след request, подай event обекта
+    ->on('process',     'all');   // изпълни при process, подай и двете
+```
 
-Kernel е execution engine.
+Един и същи handler клас — различни данни — различни точки от процеса.
 
-------------------------------------------------------------------------
+#### Payload selector
 
-## ✅ Основни принципи
+| Стойност | Handler получава |
+|---|---|
+| `'ctx'` | `$ctx` (lifecycle контекст) |
+| `'event'` | Event обекта (или `null` ако не е dispatch-нат) |
+| `'all'` | `$ctx, $event` *(default)* |
+| `callable` | ти решаваш |
 
--   Kernel е черна кутия
--   Lifecycle е отворен
--   Няма хардкоднати слоеве
--   Hooks вместо framework логика
--   Всичко е разширяемо
--   PSR request/response
--   Composer пакет
--   Vendor Wiznetic
+```php
+// Custom payload — callable
+Kernel::listen(UserCreated::class, UserCreatedHandler::class)
+    ->before('process', fn($ctx, $event) => [$ctx->request, $event?->user]);
+```
 
-------------------------------------------------------------------------
+Handler-ът при influence получава точно това, което си декларирал:
 
-## 📍 Финално състояние
+```php
+class UserCreatedHandler {
+    // когато receive = 'ctx'
+    public function handle(object $ctx): void {}
 
-Имаме:
+    // когато receive = 'event'
+    public function handle(?UserCreated $event): void {}
 
-✔ име\
-✔ архитектура\
-✔ lifecycle\
-✔ API\
-✔ пакет структура\
-✔ философия
+    // когато receive = 'all'
+    public function handle(object $ctx, ?UserCreated $event): void {}
+}
+```
+
+---
+
+### Trace
+
+Проследява всяко изпълнение — lifecycle hook, dispatch, influence.
+
+```php
+Kernel::trace(true);   // включи
+Kernel::handle($req);
+
+$log = Kernel::getTrace();
+// [
+//   ['phase' => 'before', 'step' => 'request',  'handler' => 'closure',            'duration' => 0.12],
+//   ['phase' => 'dispatch', 'step' => 'UserCreated', 'handler' => 'UserCreatedHandler', 'duration' => 1.03],
+//   ['phase' => 'on',     'step' => 'process',  'handler' => 'UserCreatedHandler', 'duration' => 0.44],
+// ]
+
+Kernel::trace(false);  // изключи
+Trace::clear();        // изчисти лога
+```
+
+Всеки запис:
+
+| Поле | Описание |
+|---|---|
+| `phase` | `before` / `on` / `after` / `dispatch` / `influence` |
+| `step` | lifecycle стъпка или event class |
+| `handler` | клас или `closure` |
+| `duration` | ms |
+| `at` | `microtime(true)` timestamp |
+
+---
+
+## Пълен пример
+
+```php
+use Wiznetic\Kernel\Kernel;
+use Wiznetic\Kernel\Event;
+
+// Custom event
+class OrderPlaced extends Event {
+    public function __construct(public readonly int $orderId) {}
+}
+
+// Handler
+class OrderHandler {
+    public function handle(object $ctx, ?OrderPlaced $event): void {
+        // достъп и до lifecycle ctx и до event-а
+    }
+}
+
+// Регистрация
+Kernel::listen(OrderPlaced::class, OrderHandler::class)
+    ->before('process', 'ctx')           // преди process — само ctx
+    ->after('process',  'all')           // след process — ctx + event
+    ->on('response',    fn($ctx, $e) => [$e?->orderId]); // само orderId
+
+// Standalone hook
+Kernel::before('request', function($ctx) {
+    $ctx->data['start'] = microtime(true);
+});
+
+// Trace
+Kernel::trace(true);
+
+// Dispatch и стартиране
+Kernel::dispatch(new OrderPlaced(42));
+Kernel::handle($_SERVER);
+
+dump(Kernel::getTrace());
+```
+
+---
+
+## Архитектурни принципи
+
+- Kernel не знае за MVC, routing, controller, view
+- Lifecycle е отворен — всяка стъпка е hooк-ваща
+- Един handler може да участва на множество lifecycle точки с различни данни
+- Trace е opt-in — нулев overhead когато е изключен
+- PSR-4 autoload, без външни зависимости
