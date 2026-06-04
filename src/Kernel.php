@@ -12,17 +12,17 @@ class Kernel
     // Standalone lifecycle hooks
     // -------------------------------------------------------------------------
 
-    public static function before(string $step, callable $cb): void
+    public static function before(string $step, callable|string $cb): void
     {
         self::$hooks['before'][$step][] = $cb;
     }
 
-    public static function on(string $step, callable $cb): void
+    public static function on(string $step, callable|string $cb): void
     {
         self::$hooks['on'][$step][] = $cb;
     }
 
-    public static function after(string $step, callable $cb): void
+    public static function after(string $step, callable|string $cb): void
     {
         self::$hooks['after'][$step][] = $cb;
     }
@@ -102,8 +102,12 @@ class Kernel
     {
         foreach (self::$hooks[$phase][$step] ?? [] as $cb) {
             $start = microtime(true);
-            $cb(self::$ctx);
-            Trace::record($phase, $step, 'closure', microtime(true) - $start);
+
+            is_string($cb)
+                ? $cb::boot(self::$ctx)
+                : $cb(self::$ctx);
+
+            Trace::record($phase, $step, is_string($cb) ? $cb : 'closure', microtime(true) - $start);
         }
     }
 }
